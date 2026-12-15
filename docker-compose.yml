@@ -1,0 +1,62 @@
+# Run with:  docker compose up -d --build
+# Copy .env.example to .env first and fill it in. Validate it with:  node scripts/check-prod-env.js --env-file .env
+services:
+  app:
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      PORT: '3000'
+      TRUST_PROXY: '1'
+    volumes:
+      - app-data:/data
+    expose:
+      - '3000'
+    # --- hardening: nothing but /data (and a tiny /tmp) is writable, no extra privileges
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 200
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+  # Automatic HTTPS (Let's Encrypt). Point your domain's DNS A record to this server first.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+volumes:
+  app-data:
+  caddy-data:
+  caddy-config:

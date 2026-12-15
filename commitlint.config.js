@@ -1,0 +1,3 @@
+'use strict';
+// Conventional Commits: feat: / fix: / chore: / docs: / ci: / refactor: / test: ...
+module.exports = { extends: ['@commitlint/config-conventional'] };

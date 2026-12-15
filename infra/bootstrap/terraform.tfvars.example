@@ -1,0 +1,2 @@
+github_repo = "YOUR-GITHUB-USER/restaurant-qr-app"
+# create_oidc_provider = false   # uncomment if "terraform apply" says the OIDC provider already exists

@@ -1,0 +1,10 @@
+{
+  "name": "Order from your table",
+  "short_name": "Order",
+  "start_url": "/order",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#c2410c",
+  "icons": [{ "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

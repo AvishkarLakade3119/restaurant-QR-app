@@ -1,0 +1,45 @@
+{
+  "name": "restaurant-qr-app",
+  "version": "1.1.0",
+  "description": "QR table ordering, live kitchen/admin portal, GST billing and UPI/card payments for restaurants",
+  "main": "src/server.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test --test-concurrency=1 tests/ops-unit.test.js tests/api.test.js tests/razorpay.test.js tests/ratelimit.test.js tests/chat.test.js tests/ops.test.js",
+    "test:ui": "node tests/ui.test.js",
+    "test:all": "npm test && node tests/ui.test.js",
+    "backup": "node scripts/backup.js",
+    "test:unit": "node --test tests/ops-unit.test.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:prod-env": "node scripts/check-prod-env.js",
+    "prepare": "husky || true"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.4",
+    "helmet": "^8.3.0",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "prettier": "^3.10.3",
+    "puppeteer-core": "^25.17.0"
+  }
+}

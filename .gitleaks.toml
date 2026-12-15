@@ -1,0 +1,6 @@
+title = "restaurant-qr-app gitleaks config"
+[extend]
+useDefault = true
+[allowlist]
+description = "example files and test fixtures contain fake secrets on purpose"
+paths = ['''\.env\.example$''', '''^tests/''', '''package-lock\.json$''']

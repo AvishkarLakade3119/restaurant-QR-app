@@ -1,0 +1,17 @@
+node_modules
+data
+.env
+.env.*
+!.env.example
+tests
+*.log
+.git
+.github
+.husky
+docs
+infra
+coverage
+Dockerfile
+docker-compose*.yml
+*.md
+!README.md

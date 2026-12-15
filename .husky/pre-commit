@@ -1,0 +1,2 @@
+npm run lint --silent && npm run test:unit --silent
+if command -v gitleaks >/dev/null 2>&1; then gitleaks protect --staged --redact --no-banner; else echo "gitleaks not installed locally (CI will still scan for secrets)"; fi
