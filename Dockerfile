@@ -1,16 +1,14 @@
 # syntax=docker/dockerfile:1
 # Pin these tags to digests (node:22-bookworm@sha256:...) once; Dependabot/Renovate then keeps them current.
-ARG NODE_BUILD_IMAGE=node:22-bookworm
-ARG NODE_RUN_IMAGE=node:22-bookworm-slim
 
 # ---------- build stage: install production dependencies (better-sqlite3 may compile native code)
-FROM ${NODE_BUILD_IMAGE} AS builder
+FROM node:22-bookworm AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm HUSKY=0 npm ci --omit=dev
 
 # ---------- runtime stage: small image, non-root, nothing writable except /data
-FROM ${NODE_RUN_IMAGE}
+FROM node:22-bookworm-slim
 ARG GIT_SHA=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="restaurant-qr-app" \
