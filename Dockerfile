@@ -24,6 +24,12 @@ COPY --chown=root:root public ./public
 COPY --chown=root:root scripts ./scripts
 # Application code is root-owned and read-only to the app user; only /data is writable.
 RUN mkdir -p /data && chown -R node:node /data
+# npm, npx, corepack and yarn are not needed at runtime (the app starts with plain `node`).
+# Removing them also removes the libraries bundled inside npm (tar and others) that the image
+# scan flagged, and shrinks the attack surface.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 USER node
 VOLUME /data
 EXPOSE 3000
