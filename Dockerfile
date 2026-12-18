@@ -17,6 +17,11 @@ LABEL org.opencontainers.image.title="restaurant-qr-app" \
       org.opencontainers.image.version="${VERSION}"
 ENV NODE_ENV=production DATA_DIR=/data PORT=3000 GIT_SHA=${GIT_SHA}
 WORKDIR /app
+# Apply Debian security updates released after the base image was built, so the image scan stays clean.
+# hadolint ignore=DL3005
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=root:root /app/node_modules ./node_modules
 COPY --chown=root:root package.json ./
 COPY --chown=root:root src ./src
