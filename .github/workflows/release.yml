@@ -1,6 +1,7 @@
 name: Release image
 
-# Runs after CI succeeds on main. Does nothing until AWS is configured (repository variable AWS_ROLE_ARN).
+# Runs after CI succeeds on main. Publishes a scanned, signed image to GitHub Container Registry
+# (ghcr.io). No cloud account or stored keys are needed: it uses the repository's built-in token.
 on:
   workflow_run:
     workflows: [CI]
@@ -14,12 +15,13 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write # OIDC to AWS (no stored AWS keys) and keyless image signing
+  packages: write # push to ghcr.io with the built-in GITHUB_TOKEN
+  id-token: write # keyless image signing (cosign)
 
 jobs:
   publish:
     name: Build, scan, push, sign
-    if: vars.AWS_ROLE_ARN != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -28,18 +30,17 @@ jobs:
         with:
           ref: ${{ env.SHA }}
 
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Image name and tag
+      - name: Image name and tag (ghcr.io names must be lowercase)
         run: |
-          echo "IMAGE=${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}" >> "$GITHUB_ENV"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMAGE=ghcr.io/${OWNER}/restaurant-qr-app" >> "$GITHUB_ENV"
           echo "TAG=sha-${SHA::12}" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -61,7 +62,7 @@ jobs:
           image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: '1'
+          exit-code: "1"
 
       - name: Push (with build provenance and SBOM attestations)
         id: push
@@ -70,6 +71,8 @@ jobs:
           context: .
           push: true
           tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             GIT_SHA=${{ env.SHA }}
             VERSION=${{ env.TAG }}
