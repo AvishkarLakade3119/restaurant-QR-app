@@ -1,0 +1,2 @@
+# Defaults are fine for staging. Uncomment to change.
+# instance_type = "t3.micro"
