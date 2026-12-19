@@ -1,0 +1,11 @@
+{$DOMAIN} {
+	encode gzip
+
+	# Operations endpoints are for Docker/Kubernetes/Prometheus on the internal network only.
+	@internal path /metrics /livez /readyz /version
+	respond @internal 404
+
+	reverse_proxy app:3000 {
+		flush_interval -1
+	}
+}

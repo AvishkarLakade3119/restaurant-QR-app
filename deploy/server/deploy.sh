@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Deploys one image tag to this server and rolls back automatically if it does not become healthy.
+#   sudo /opt/rqa/deploy.sh <image-tag> [git-ref]        e.g.  sudo /opt/rqa/deploy.sh sha-1a2b3c4d5e6f
+set -euo pipefail
+export PATH="$PATH:/snap/bin"
+umask 077
+
+TAG="${1:?usage: deploy.sh <image-tag, e.g. sha-1a2b3c4d5e6f> [git-ref]}"
+REF="${2:-main}"
+APP_DIR="${APP_DIR:-/opt/rqa}"
+# shellcheck disable=SC1091
+source "${RQA_CONFIG:-/etc/rqa/config}"   # REGION PREFIX IMAGE ENVIRONMENT REPO_RAW (written at first boot)
+
+cd "$APP_DIR"
+log() { echo "[$(date -u +%FT%TZ)] $*"; }
+
+# 1. Deployment files for exactly this git ref
+log "fetching deployment files (ref: $REF)"
+for f in docker-compose.yml Caddyfile; do
+  curl -fsSL "$REPO_RAW/$REF/deploy/server/$f" -o "$f.new"
+  mv "$f.new" "$f"
+done
+
+# 2. Settings and secrets from SSM Parameter Store -> .env (readable by root only)
+log "reading settings from SSM Parameter Store ($PREFIX)"
+aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX" --recursive --with-decryption --output json \
+  | jq -r '.Parameters[] | "\(.Name | split("/") | last)=\(.Value)"' > .env.new
+[ -s .env.new ] || { log "ERROR: no parameters found under $PREFIX"; exit 1; }
+{ cat .env.new; echo "NODE_ENV=production"; echo "TRUST_PROXY=1"; } > .env
+rm -f .env.new
+
+# 3. Get the image
+PREV="$(cat current_tag 2>/dev/null || true)"
+log "pulling $IMAGE:$TAG"
+docker pull "$IMAGE:$TAG" || { log "ERROR: pull failed. If the package is private, make it public or run docker login ghcr.io"; exit 1; }
+
+# 4. Production configuration gate (blocks in production, warns in staging)
+log "checking configuration"
+if ! docker run --rm --env-file .env "$IMAGE:$TAG" node scripts/check-prod-env.js; then
+  if [ "$ENVIRONMENT" = "production" ]; then
+    log "ERROR: configuration problems above must be fixed before a production deploy"
+    exit 1
+  fi
+  log "WARNING: configuration problems above (allowed in $ENVIRONMENT)"
+fi
+
+# 5. Start the new version
+export IMAGE TAG
+log "starting $TAG (previous: ${PREV:-none})"
+docker compose up -d --remove-orphans
+
+# 6. Wait for the container health check; roll back if it never turns healthy
+cid="$(docker compose ps -q app)"
+status="starting"
+for _ in $(seq 1 60); do
+  status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo missing)"
+  [ "$status" = "healthy" ] && break
+  sleep 2
+done
+if [ "$status" != "healthy" ]; then
+  log "ERROR: $TAG is not healthy (status: $status). Last logs:"
+  docker compose logs --tail 60 app || true
+  if [ -n "$PREV" ] && [ "$PREV" != "$TAG" ]; then
+    log "rolling back to $PREV"
+    export TAG="$PREV"
+    docker compose up -d --remove-orphans
+  fi
+  exit 1
+fi
+
+log "running version:"
+docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/version').then(r=>r.json()).then(j=>console.log(JSON.stringify(j)))" || true
+
+# 7. Record, tidy up (keep the two newest images), and check HTTPS from outside
+echo "$TAG" > current_tag
+docker images "$IMAGE" --format '{{.Tag}}' | tail -n +3 | xargs -r -I{} docker rmi "$IMAGE:{}" || true
+DOMAIN_NAME="$(grep -E '^DOMAIN=' .env | cut -d= -f2-)"
+for _ in $(seq 1 12); do
+  if curl -fsS -o /dev/null "https://$DOMAIN_NAME/order"; then log "HTTPS is live: https://$DOMAIN_NAME/order"; exit 0; fi
+  sleep 5
+done
+log "deployed $TAG, but https://$DOMAIN_NAME/order is not answering yet (certificate may still be issuing: check 'docker compose logs caddy')"

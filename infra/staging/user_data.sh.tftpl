@@ -1,0 +1,34 @@
+#!/bin/bash
+# First-boot setup (runs once as root). Log: /var/log/rqa-bootstrap.log
+set -euxo pipefail
+exec > >(tee /var/log/rqa-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update
+apt-get install -y docker.io docker-compose-v2 jq curl
+systemctl enable --now docker
+snap install aws-cli --classic
+
+# 1 GB swap as a safety net on a 2 GB machine
+if [ ! -f /swapfile ]; then
+  fallocate -l 1G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+mkdir -p /opt/rqa /etc/rqa
+cat > /etc/rqa/config <<'CFG'
+REGION=${region}
+PREFIX=${prefix}
+IMAGE=${image}
+ENVIRONMENT=${environment}
+REPO_RAW=https://raw.githubusercontent.com/${github_repo}
+CFG
+chmod 600 /etc/rqa/config
+
+curl -fsSL "https://raw.githubusercontent.com/${github_repo}/${git_ref}/deploy/server/deploy.sh" -o /opt/rqa/deploy.sh
+chmod 700 /opt/rqa/deploy.sh
+
+echo "bootstrap complete"
