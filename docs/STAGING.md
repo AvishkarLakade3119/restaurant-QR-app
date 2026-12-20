@@ -1,26 +1,36 @@
-# Staging server (AWS Free-plan EC2, Docker Compose, HTTPS)
+# Staging server (AWS Free-plan EC2 in Sydney, Docker Compose, HTTPS)
 
 One small Ubuntu server runs the app and Caddy (automatic HTTPS). Images come from ghcr.io, settings and
-secrets from SSM Parameter Store, access is through Session Manager (no SSH port). Nothing here is
-AWS-specific except the Terraform and the parameter store, so the same files run on any Linux VPS.
+secrets from SSM Parameter Store, access is through Session Manager (no SSH port). Only the Terraform and
+the parameter store are AWS-specific, so the same files run on any Linux VPS.
 
-## Order of work
-1. Merge this pack into `main` (deploy/server/ must exist on main: the server downloads it).
-2. `cd infra/staging; terraform init; terraform plan; terraform apply`
-3. Put settings into Parameter Store (see below), using the `hostname` output.
-4. Console: EC2 > the instance > Connect > Session Manager. Then:
-   `sudo tail -n 3 /var/log/rqa-bootstrap.log` (expect "bootstrap complete"), then
-   `sudo /opt/rqa/deploy.sh sha-<12 characters from the Release image run>`
-5. Open `https://<hostname>/order` and `https://<hostname>/admin`.
+NOTE: this account can only create resources in ap-southeast-2 (Sydney). Before using terraform or aws commands:
+  PowerShell:  $env:TF_VAR_aws_region = "ap-southeast-2"; aws configure set region ap-southeast-2
 
-## Parameters (all under /rqa/staging/, type SecureString)
+## Automatic deploys
+Merge to main -> CI -> Release image (build, scan, sign, push) -> Deploy to staging (SSM runs deploy.sh).
+Needs three repository variables (Settings > Secrets and variables > Actions > Variables):
+  AWS_DEPLOY_ROLE_ARN   terraform output deploy_role_arn
+  AWS_REGION            ap-southeast-2
+  STAGING_INSTANCE_ID   terraform output instance_id
+The deploy job is skipped while STAGING_INSTANCE_ID is empty. A failed deploy rolls back by itself.
+
+## Manual deploy (browser terminal: EC2 > instance > Connect > Session Manager)
+  sudo /opt/rqa/deploy.sh sha-<12 characters of a published image tag>
+
+## Day to day (server terminal)
+  sudo /opt/rqa/dc ps                       containers and health
+  sudo /opt/rqa/dc logs --tail 100 app      app logs
+  sudo /opt/rqa/dc logs --tail 50 caddy     HTTPS / proxy logs
+  Change a setting: update the parameter in SSM, then redeploy the current tag.
+  Reset a staff password: sudo docker exec $(sudo docker ps -qf name=app) node scripts/reset-password.js EMAIL 'NEWPASSWORD'
+  Run ONE command at a time in the browser terminal (pasting several can scramble them).
+
+## Parameters (all under /rqa/staging/, SecureString)
 APP_URL, DOMAIN, ADMIN_NAME, ADMIN_EMAIL, ADMIN_PASSWORD (12+ chars), APP_SECRET (32+ chars),
 METRICS_TOKEN (24+ chars), SEED_DEMO_DATA, ALLOW_DEMO_PAYMENTS, TIMEZONE.
-Optional: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (use TEST keys on staging).
-Use hex or plain characters in values (no spaces, quotes or #).
+Optional: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (TEST keys on staging).
+Use letters, digits and - _ . ! only. ADMIN_EMAIL/ADMIN_PASSWORD are used only when the database is empty.
 
-## Day to day
-- Deploy a new version: `sudo /opt/rqa/deploy.sh sha-<tag>`  (rolls back by itself if it does not turn healthy)
-- Logs: `cd /opt/rqa && sudo docker compose logs -f --tail 100 app`
-- Change a setting: update the parameter, then redeploy the current tag.
-- Remove everything: `terraform destroy` in infra/staging.
+## Remove everything
+  terraform destroy in infra/staging (keep infra/bootstrap: it owns the GitHub OIDC provider).
