@@ -14,6 +14,18 @@ source "${RQA_CONFIG:-/etc/rqa/config}"   # REGION PREFIX IMAGE ENVIRONMENT REPO
 cd "$APP_DIR"
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 
+# 0. Always run the deploy script that belongs to the version being deployed (updates itself once, then re-runs)
+if [ -z "${RQA_SELF_UPDATED:-}" ]; then
+  SELF="$(readlink -f "$0")"
+  if curl -fsSL "$REPO_RAW/$REF/deploy/server/deploy.sh" -o "$SELF.new" 2>/dev/null && ! cmp -s "$SELF.new" "$SELF"; then
+    log "deploy script updated, restarting with the new version"
+    chmod 700 "$SELF.new"
+    mv "$SELF.new" "$SELF"
+    RQA_SELF_UPDATED=1 exec "$SELF" "$@"
+  fi
+  rm -f "$SELF.new"
+fi
+
 # 1. Deployment files for exactly this git ref
 log "fetching deployment files (ref: $REF)"
 for f in docker-compose.yml Caddyfile; do
@@ -70,6 +82,15 @@ fi
 
 log "running version:"
 docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/version').then(r=>r.json()).then(j=>console.log(JSON.stringify(j)))" || true
+
+# Helper for manual use:  sudo /opt/rqa/dc logs --tail 100 app
+cat > dc <<EOS
+#!/bin/bash
+cd "$APP_DIR" || exit 1
+export IMAGE="$IMAGE" TAG="\$(cat current_tag)"
+exec docker compose "\$@"
+EOS
+chmod 700 dc
 
 # 7. Record, tidy up (keep the two newest images), and check HTTPS from outside
 echo "$TAG" > current_tag
