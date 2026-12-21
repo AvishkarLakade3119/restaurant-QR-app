@@ -135,7 +135,7 @@ jobs:
         if: failure()
         run: docker logs smoke || true
       - name: Trivy image scan (fails on HIGH/CRITICAL with a fix available)
-        uses: aquasecurity/trivy-action@0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: restaurant-qr-app:ci
           severity: HIGH,CRITICAL
