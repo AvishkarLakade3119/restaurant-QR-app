@@ -111,48 +111,10 @@ jobs:
     needs: publish
     # Skipped until the repository variables exist (Settings > Secrets and variables > Actions > Variables).
     if: vars.STAGING_INSTANCE_ID != ''
-    runs-on: ubuntu-latest
-    environment: staging
-    concurrency:
-      group: deploy-staging
-      cancel-in-progress: false
     permissions:
-      id-token: write # keyless AWS access (OIDC)
+      id-token: write # passed to the deploy workflow for keyless AWS access
       contents: read
-    steps:
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Deploy through SSM and wait for the result
-        env:
-          INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
-          TAG: ${{ needs.publish.outputs.tag }}
-          SHA: ${{ needs.publish.outputs.sha }}
-        run: |
-          set -euo pipefail
-          CMD_ID=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name rqa-staging-deploy \
-            --parameters "Tag=$TAG,Ref=$SHA" \
-            --comment "deploy $TAG" \
-            --query Command.CommandId --output text)
-          echo "SSM command: $CMD_ID"
-          STATUS=Pending
-          for _ in $(seq 1 120); do
-            sleep 5
-            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
-            case "$STATUS" in Success|Failed|Cancelled|TimedOut|Cancelling) break ;; esac
-          done
-          echo "----- server output -----"
-          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text || true
-          echo "----- server errors -----"
-          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text || true
-          echo "Final status: $STATUS"
-          [ "$STATUS" = "Success" ]
-
-      - name: Summary
-        if: success()
-        run: |
-          echo "### Deployed to staging - ${{ needs.publish.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/deploy-staging.yml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}
+      sha: ${{ needs.publish.outputs.sha }}

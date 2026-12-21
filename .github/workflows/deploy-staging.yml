@@ -1,0 +1,95 @@
+name: Deploy to staging
+
+# Deploys a published image to the staging server.
+# - Runs automatically after every release (called from release.yml).
+# - Run it by hand from the Actions tab to deploy or roll back to any published tag.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Image tag, for example sha-0ce9e6b2f6c5"
+        required: true
+        type: string
+      sha:
+        description: "Full git commit of that tag (40 characters), or main"
+        required: false
+        default: main
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag, for example sha-0ce9e6b2f6c5"
+        required: true
+        type: string
+      sha:
+        description: "Full git commit of that tag (40 characters), or main"
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to staging
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      id-token: write # keyless AWS access (OIDC)
+      contents: read
+    steps:
+      - name: Show the identity GitHub presents to AWS (nothing secret)
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          INSTANCE: ${{ vars.STAGING_INSTANCE_ID }}
+        run: |
+          echo "role to assume : [$ROLE] (length ${#ROLE})"
+          echo "aws region     : [$REGION]"
+          echo "instance id    : [$INSTANCE]"
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          PAYLOAD=$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')
+          case $(( ${#PAYLOAD} % 4 )) in 2) PAYLOAD="$PAYLOAD==" ;; 3) PAYLOAD="$PAYLOAD=" ;; esac
+          echo "$PAYLOAD" | base64 -d | jq '{sub, aud, repository, environment, job_workflow_ref}'
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          retry-max-attempts: 2
+
+      - name: Deploy through SSM and wait for the result
+        env:
+          INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name rqa-staging-deploy \
+            --parameters "Tag=$TAG,Ref=$SHA" \
+            --comment "deploy $TAG" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $CMD_ID"
+          STATUS=Pending
+          for _ in $(seq 1 120); do
+            sleep 5
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut|Cancelling) break ;; esac
+          done
+          echo "----- server output -----"
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text || true
+          echo "----- server errors -----"
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text || true
+          echo "Final status: $STATUS"
+          [ "$STATUS" = "Success" ]
+
+      - name: Summary
+        if: success()
+        run: |
+          echo "### Deployed to staging - ${{ inputs.tag }}" >> "$GITHUB_STEP_SUMMARY"

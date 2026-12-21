@@ -70,9 +70,9 @@ data "aws_iam_policy_document" "deploy_trust" {
     }
     # Only the job that runs in the "staging" environment of THIS repository.
     condition {
-      test     = "StringEquals"
+      test     = "StringEqualsIgnoreCase"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:environment:staging"]
+      values   = [var.github_subject]
     }
   }
 }
@@ -108,4 +108,10 @@ resource "aws_iam_role_policy" "deploy" {
 output "deploy_role_arn" {
   description = "GitHub repository variable AWS_DEPLOY_ROLE_ARN"
   value       = aws_iam_role.deploy.arn
+}
+
+variable "github_subject" {
+  description = "Exact identity GitHub presents for the staging environment (owner and repository carry permanent numeric IDs)."
+  type        = string
+  default     = "repo:AvishkarLakade3119@90135361/restaurant-QR-app@1497432220:environment:staging"
 }
