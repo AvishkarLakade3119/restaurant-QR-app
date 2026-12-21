@@ -70,7 +70,7 @@ data "aws_iam_policy_document" "deploy_trust" {
     }
     # Only the job that runs in the "staging" environment of THIS repository.
     condition {
-      test     = "StringEquals"
+      test     = "StringEqualsIgnoreCase"
       variable = "token.actions.githubusercontent.com:sub"
       values   = ["repo:${var.github_repo}:environment:staging"]
     }
