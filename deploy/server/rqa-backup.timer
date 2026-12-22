@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly restaurant backup (02:00 India time)
+
+[Timer]
+OnCalendar=*-*-* 20:30:00
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

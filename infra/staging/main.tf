@@ -124,7 +124,8 @@ resource "aws_instance" "app" {
     encrypted   = true
   }
 
-  tags = { Name = var.name }
+  # Backup = daily makes the instance a target of the snapshot policy in backup.tf
+  tags = { Name = var.name, Backup = "daily" }
 
   lifecycle {
     # A newer Ubuntu image or an edited boot script must never replace a running server (and its data).
