@@ -32,5 +32,19 @@ METRICS_TOKEN (24+ chars), SEED_DEMO_DATA, ALLOW_DEMO_PAYMENTS, TIMEZONE.
 Optional: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (TEST keys on staging).
 Use letters, digits and - _ . ! only. ADMIN_EMAIL/ADMIN_PASSWORD are used only when the database is empty.
 
+## Backups
+Two layers, both automatic:
+  1. Nightly (02:00 India time) database + photo backup to the private S3 bucket `rqa-staging-backups-<account id>`,
+     kept 35 days. Also taken before every deploy. The server can add and read backups but cannot delete them.
+  2. Daily whole-disk snapshots (AWS Data Lifecycle Manager), last 14 kept.
+Server terminal (run ONE command at a time):
+  sudo /opt/rqa/backup.sh                        take a backup now
+  sudo /opt/rqa/restore.sh --list                list backups
+  sudo /opt/rqa/restore.sh --verify latest       download + integrity check, changes nothing
+  sudo /opt/rqa/restore.sh --restore latest --yes   REPLACES live data with that backup (takes a safety copy first)
+  systemctl list-timers rqa-backup.timer         next scheduled run
+Copy backups to your PC (PowerShell): aws s3 sync s3://rqa-staging-backups-<account id>/backups C:\Backups\rqa --region ap-southeast-2
+Worst case you lose up to 24 hours of orders. Continuous replication (seconds) is the production upgrade.
+
 ## Remove everything
   terraform destroy in infra/staging (keep infra/bootstrap: it owns the GitHub OIDC provider).

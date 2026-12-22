@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the restaurant database and uploads to S3
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rqa/backup.sh

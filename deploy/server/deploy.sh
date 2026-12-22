@@ -32,6 +32,16 @@ for f in docker-compose.yml Caddyfile; do
   curl -fsSL "$REPO_RAW/$REF/deploy/server/$f" -o "$f.new"
   mv "$f.new" "$f"
 done
+# Backup tooling (optional: older versions that predate it can still be deployed or rolled back to)
+for f in backup.sh restore.sh rqa-backup.service rqa-backup.timer; do
+  if curl -fsSL "$REPO_RAW/$REF/deploy/server/$f" -o "$f.new" 2>/dev/null; then mv "$f.new" "$f"; else rm -f "$f.new"; log "note: $f is not part of $REF"; fi
+done
+if [ -f backup.sh ] && [ -f rqa-backup.timer ]; then
+  chmod 700 backup.sh restore.sh 2>/dev/null || true
+  install -m 644 rqa-backup.service rqa-backup.timer /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now rqa-backup.timer > /dev/null 2>&1 || log "WARNING: could not enable the nightly backup timer"
+fi
 
 # 2. Settings and secrets from SSM Parameter Store -> .env (readable by root only)
 log "reading settings from SSM Parameter Store ($PREFIX)"
@@ -55,6 +65,9 @@ if ! docker run --rm --env-file .env "$IMAGE:$TAG" node scripts/check-prod-env.j
   fi
   log "WARNING: configuration problems above (allowed in $ENVIRONMENT)"
 fi
+
+# 4b. Safety copy of the live data before replacing the running version (never blocks the deploy)
+if [ -x ./backup.sh ]; then ./backup.sh --if-running || log "WARNING: pre-deploy backup did not complete (continuing)"; fi
 
 # 5. Start the new version
 export IMAGE TAG
