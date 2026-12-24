@@ -1,0 +1,8 @@
+[Unit]
+Description=Restaurant health watchdog
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rqa/watchdog.sh

@@ -33,7 +33,7 @@ for f in docker-compose.yml Caddyfile; do
   mv "$f.new" "$f"
 done
 # Backup tooling (optional: older versions that predate it can still be deployed or rolled back to)
-for f in backup.sh restore.sh rqa-backup.service rqa-backup.timer; do
+for f in backup.sh restore.sh rqa-backup.service rqa-backup.timer watchdog.sh rqa-watchdog.service rqa-watchdog.timer; do
   if curl -fsSL "$REPO_RAW/$REF/deploy/server/$f" -o "$f.new" 2>/dev/null; then mv "$f.new" "$f"; else rm -f "$f.new"; log "note: $f is not part of $REF"; fi
 done
 if [ -f backup.sh ] && [ -f rqa-backup.timer ]; then
@@ -41,6 +41,12 @@ if [ -f backup.sh ] && [ -f rqa-backup.timer ]; then
   install -m 644 rqa-backup.service rqa-backup.timer /etc/systemd/system/
   systemctl daemon-reload
   systemctl enable --now rqa-backup.timer > /dev/null 2>&1 || log "WARNING: could not enable the nightly backup timer"
+fi
+if [ -f watchdog.sh ] && [ -f rqa-watchdog.timer ]; then
+  chmod 700 watchdog.sh
+  install -m 644 rqa-watchdog.service rqa-watchdog.timer /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now rqa-watchdog.timer > /dev/null 2>&1 || log "WARNING: could not enable the health watchdog timer"
 fi
 
 # 2. Settings and secrets from SSM Parameter Store -> .env (readable by root only)
