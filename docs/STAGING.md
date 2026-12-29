@@ -46,5 +46,17 @@ Server terminal (run ONE command at a time):
 Copy backups to your PC (PowerShell): aws s3 sync s3://rqa-staging-backups-<account id>/backups C:\Backups\rqa --region ap-southeast-2
 Worst case you lose up to 24 hours of orders. Continuous replication (seconds) is the production upgrade.
 
+## Monitoring and alerts
+Every 5 minutes the server checks: app and proxy running and healthy, the website answering over HTTPS, certificate
+expiry (alerts under 10 days), disk (85%), free memory (100 MB), last backup under 26 hours old, and any order waiting
+more than 10 minutes for staff to confirm. A problem sends ONE phone alert (ntfy.sh), a reminder every 6 hours while it
+lasts, and a "recovered" message. It also pings a heartbeat URL (healthchecks.io) so you hear about a silent server.
+Settings (SSM, under /rqa/staging/): ALERT_NTFY_TOPIC (secret topic name), HEALTHCHECK_PING_URL (optional).
+Server terminal:
+  sudo /opt/rqa/watchdog.sh --test       send a test alert to your phone
+  sudo /opt/rqa/watchdog.sh              run the checks now
+  systemctl list-timers rqa-watchdog.timer
+External check (free): UptimeRobot HTTPS monitor on https://<hostname>/order, every 5 minutes.
+
 ## Remove everything
   terraform destroy in infra/staging (keep infra/bootstrap: it owns the GitHub OIDC provider).
