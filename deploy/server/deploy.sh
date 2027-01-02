@@ -51,11 +51,15 @@ fi
 
 # 2. Settings and secrets from SSM Parameter Store -> .env (readable by root only)
 log "reading settings from SSM Parameter Store ($PREFIX)"
+OLD_ENV_SUM="$( [ -f .env ] && sha256sum .env | cut -d' ' -f1 || echo none )"
 aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX" --recursive --with-decryption --output json \
   | jq -r '.Parameters[] | "\(.Name | split("/") | last)=\(.Value)"' > .env.new
 [ -s .env.new ] || { log "ERROR: no parameters found under $PREFIX"; exit 1; }
 { cat .env.new; echo "NODE_ENV=production"; echo "TRUST_PROXY=1"; } > .env
 rm -f .env.new
+NEW_ENV_SUM="$(sha256sum .env | cut -d' ' -f1)"
+RECREATE=""
+if [ "$OLD_ENV_SUM" != "$NEW_ENV_SUM" ]; then RECREATE="--force-recreate"; log "settings changed: the app will be restarted to load them"; fi
 
 # 3. Get the image
 PREV="$(cat current_tag 2>/dev/null || true)"
@@ -78,7 +82,7 @@ if [ -x ./backup.sh ]; then ./backup.sh --if-running || log "WARNING: pre-deploy
 # 5. Start the new version
 export IMAGE TAG
 log "starting $TAG (previous: ${PREV:-none})"
-docker compose up -d --remove-orphans
+docker compose up -d --remove-orphans $RECREATE
 
 # 6. Wait for the container health check; roll back if it never turns healthy
 cid="$(docker compose ps -q app)"
